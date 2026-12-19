@@ -124,12 +124,12 @@ Item {
     var path = job.type === "rate" ? "/rate_limit" : job.path
     var etagArgs = job.etag ? ["-H", "If-None-Match: " + job.etag] : []
     if (authMode === "gh") {
-      request.command = ["timeout", "15", "gh", "api", "-i"].concat(etagArgs).concat([path])
+      request.command = Model.cappedCommand(["gh", "api", "-i"].concat(etagArgs).concat([path]), maxBytes, 15)
     } else {
-      request.command = ["timeout", "15", "curl", "-sS", "-i", "-L", "--max-redirs", "3", "--proto", "=https", "--max-time", "10",
+      request.command = Model.cappedCommand(["curl", "-sS", "-i", "-L", "--max-redirs", "3", "--proto", "=https", "--max-time", "10",
         "--max-filesize", String(maxBytes), "-H", "Accept: application/vnd.github+json",
         "-H", "X-GitHub-Api-Version: 2022-11-28"].concat(etagArgs)
-        .concat(authMode === "token" ? ["--config", "-"] : []).concat(["https://api.github.com" + path])
+        .concat(authMode === "token" ? ["--config", "-"] : []).concat(["https://api.github.com" + path]), maxBytes, 15)
     }
     request.stdinEnabled = authMode === "token"
     request.running = true
@@ -139,7 +139,8 @@ Item {
   function requestDone() {
     if (!_exited || !_streamed || _job === null) return
     var job = _job
-    var resp = Model.parseHttpResponse(requestOut.text, maxBytes)
+    // A cut answer is refused before its bytes are turned into text.
+    var resp = requestOut.data.byteLength > maxBytes ? { ok: false, error: "too-large" } : Model.parseHttpResponse(requestOut.text, maxBytes)
     _job = null
     watchdog.stop()
     try {
